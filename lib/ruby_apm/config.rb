@@ -70,6 +70,10 @@ module RubyAPM
     # shipped; return the redacted message.
     attr_accessor :error_message_filter
 
+    # Record every exception the app sends to Sentry (sentry-ruby), with
+    # Sentry's own exclusions applied (default true).
+    attr_accessor :capture_sentry_exceptions
+
     # Never show the key in logs, consoles or error trackers.
     def inspect
       "#<RubyAPM::Config app_name=#{app_name.inspect} endpoint=#{safe_endpoint.inspect} enabled=#{enabled?}>"
@@ -114,6 +118,7 @@ module RubyAPM
       @open_timeout = 2
       @read_timeout = 5
       @logger = nil
+      @capture_sentry_exceptions = true
     end
 
     def enabled?

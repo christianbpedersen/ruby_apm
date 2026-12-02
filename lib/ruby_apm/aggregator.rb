@@ -157,7 +157,8 @@ module RubyAPM
           agg.add(stat)
         end
 
-        record_error(bucket, txn, name) if txn.error
+        record_error(bucket, txn, name, txn.error) if txn.error
+        txn.handled_errors.each { |e| record_error(bucket, txn, name, e, handled: true) unless e.equal?(txn.error) }
 
         add_trace(trace) if trace
         txn.slow_queries.each { |q| add_slow_query(q.merge(tx_type: txn.type.to_s, tx: name, uri: txn.uri)) }
@@ -263,20 +264,38 @@ module RubyAPM
       end
     end
 
-    def record_error(bucket, txn, name)
-      error = txn.error
+    UNATTRIBUTED = "Background/unattributed"
+
+    # An error reported outside any request or job (a thread, a rake task
+    # without in_transaction): kept as an error group of its own.
+    def record_unattributed_error(error)
+      at = Time.now.to_f
+      minute = (at / 60).floor * 60
+      @mutex.synchronize do
+        bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}))
+        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, handled: true)
+      end
+    end
+    public :record_unattributed_error
+
+    def record_error(bucket, txn, name, error, handled: false)
+      write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at, handled: handled)
+    end
+
+    def write_error(bucket, type, name, error, uri:, at:, handled:)
       klass = error_class(error)
       message = Redact.error_message(error, @config)
-      key = [txn.type, name, klass, message]
+      key = [type, name, klass, message]
       entry = bucket.errors[key]
       unless entry
         return if bucket.errors.size >= MAX_ERROR_GROUPS
         backtrace = error.respond_to?(:backtrace) ? self.class.trim_backtrace(error.backtrace) : []
-        entry = bucket.errors[key] = { "tx_type" => txn.type.to_s, "tx" => name, "class" => klass,
-                                       "message" => message, "backtrace" => backtrace, "count" => 0, "uri" => txn.uri }
+        entry = bucket.errors[key] = { "tx_type" => type.to_s, "tx" => name, "class" => klass, "message" => message,
+                                       "backtrace" => backtrace, "count" => 0, "uri" => uri, "handled" => true }
       end
       entry["count"] += 1
-      entry["last_at"] = txn.started_at.round(3)
+      entry["handled"] &&= handled # unhandled if any occurrence failed its transaction
+      entry["last_at"] = at.round(3)
     end
 
     BACKTRACE_HEAD = 8

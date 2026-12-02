@@ -64,6 +64,10 @@ module RubyAPM
         require "ruby_apm/instrumentation/sidekiq"
         Instrumentation::Sidekiq.install!
       end
+      if config.capture_sentry_exceptions && defined?(::Sentry::Hub)
+        require "ruby_apm/instrumentation/sentry"
+        Instrumentation::Sentry.install!
+      end
       at_exit { reporter.stop }
       @started = true
     end
@@ -126,6 +130,32 @@ module RubyAPM
     def notice_error(error)
       txn = Transaction.current
       txn.error ||= error if txn
+    end
+
+    # Records an exception the app reported but handled (as Sentry would
+    # show it): an error group on the current transaction without failing it,
+    # or an unattributed error group outside any transaction. Each exception
+    # object is recorded once, however many times it is reported.
+    def capture_exception(error)
+      return unless started? && error.is_a?(Exception)
+      return if noticed?(error) || config.ignored_error?(error)
+
+      mark_noticed(error)
+      if (txn = Transaction.current)
+        txn.notice_handled_error(error)
+      else
+        aggregator.record_unattributed_error(error)
+      end
+    end
+
+    NOTICED = :@__ruby_apm_noticed
+
+    def noticed?(error) = error.instance_variable_defined?(NOTICED)
+
+    def mark_noticed(error)
+      error.instance_variable_set(NOTICED, true) if error.is_a?(Exception) && !error.frozen?
+    rescue StandardError
+      nil
     end
 
     def ignore_transaction!

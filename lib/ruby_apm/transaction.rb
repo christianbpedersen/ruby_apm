@@ -84,7 +84,25 @@ module RubyAPM
 
     # Expected exceptions (see Config#ignored_errors) are not recorded as errors.
     def error=(error)
-      @error = error unless @config.ignored_error?(error)
+      return if @config.ignored_error?(error)
+
+      @error = error
+      RubyAPM.mark_noticed(error)
+    end
+
+    MAX_HANDLED_ERRORS = 20
+
+    # Exceptions the app caught and reported (e.g. Sentry.capture_exception
+    # in a rescue): recorded as error groups without failing the transaction.
+    def handled_errors
+      @handled_errors ||= []
+    end
+
+    def notice_handled_error(error)
+      return if @config.ignored_error?(error) || error.equal?(@error)
+      return if handled_errors.any? { |e| e.equal?(error) } || handled_errors.size >= MAX_HANDLED_ERRORS
+
+      handled_errors << error
     end
 
     def self.current

@@ -8,7 +8,7 @@ every 10 seconds. Nothing is sent per request, and SQL literals never leave
 the process.
 
 ```ruby
-gem "ruby_apm", git: "https://github.com/christianbpedersen/ruby_apm.git", tag: "v0.2.2"
+gem "ruby_apm", git: "https://github.com/christianbpedersen/ruby_apm.git", tag: "v0.2.3"
 
 # config/initializers/ruby_apm.rb
 RubyAPM.configure do |c|
@@ -67,6 +67,7 @@ end
 | `ignore_paths` | `/assets`, `/up`, `/favicon` | |
 | `auto_instrument_paths` | `[]` | e.g. `%w[app/services]` |
 | `instrument_instantiation` | false | split model instantiation out of ActiveRecord time |
+| `capture_sentry_exceptions` | `true` | record every exception the app reports to Sentry |
 | `error_message_filter` | `nil` | `->(message, error) { … }` to redact exception messages before they ship |
 | `revision` | `RUBY_APM_REVISION`, `REVISION` file or `git rev-parse` | deploy markers |
 
@@ -90,3 +91,18 @@ Run the tests with `bundle exec rake test` and the overhead benchmark with
 - Request paths and outbound HTTP paths have token-like segments replaced by
   `:redacted`; query strings, headers, bodies, GraphQL variables and job
   arguments are never captured.
+
+## Errors and Sentry
+
+The agent records exceptions that escape a request or job, the cause of any
+5xx response (Rails' `action_dispatch.exception`, else an exception reported
+through `Rails.error`), and, when sentry-ruby is loaded, every exception the app
+reports to Sentry. It hooks `Sentry::Hub#capture_exception`, the path all of
+Sentry's integrations and `Sentry.capture_exception` calls take, and applies
+Sentry's `excluded_exceptions`, so error groups match Sentry's issues.
+
+An exception the app catches and reports (`rescue => e; Sentry.capture_exception(e)`)
+becomes a *handled* error group: listed with its backtrace, but the request or
+job is not counted as failed. Reports outside any request or job are grouped
+under `Background/unattributed`. Each exception object is recorded once, however
+many times it is reported.
