@@ -90,6 +90,14 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `breadcrumbs` | array of Breadcrumb | the last 50 before the error was seen, oldest first; empty outside any request or job |
+
+A **Breadcrumb** is `ts` (epoch seconds, when it finished), `category`,
+`message`, `level` ("debug", "info", "warning", "error" or "fatal") and
+optionally `data` (a map). The agent records `query` (message: the obfuscated
+SQL), `http` (method, host, redacted path and status) and `cache` (operation
+and hit or miss, never the key), plus whatever the app adds with
+`RubyAPM.add_breadcrumb`. Older agents send no `breadcrumbs`.
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,

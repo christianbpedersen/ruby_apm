@@ -5,6 +5,7 @@ require "ruby_apm/config"
 require "ruby_apm/histogram"
 require "ruby_apm/sql_obfuscator"
 require "ruby_apm/redact"
+require "ruby_apm/breadcrumbs"
 require "ruby_apm/transaction"
 require "ruby_apm/aggregator"
 require "ruby_apm/explainer"
@@ -125,6 +126,22 @@ module RubyAPM
                                          value.is_a?(Integer) || value.is_a?(Float) || value.is_a?(String)
       value = value[0, 1_000] if value.is_a?(String)
       txn.attributes[key.to_s[0, 100]] = value
+    end
+
+    # Notes something that happened, to be listed on the event of any error
+    # that follows it in this transaction. A no-op outside one. +level+ is
+    # "debug", "info", "warning", "error" or "fatal".
+    def add_breadcrumb(message, category: "custom", level: "info", data: nil)
+      txn = Transaction.current
+      return unless txn
+
+      txn.add_breadcrumb(Breadcrumbs.clean_text(category, Breadcrumbs::MAX_LABEL),
+                         Breadcrumbs.clean_text(message, Breadcrumbs::MAX_MESSAGE),
+                         level: Breadcrumbs.clean_text(level, Breadcrumbs::MAX_LABEL),
+                         data: Breadcrumbs.clean_data(data))
+    rescue StandardError => e
+      config.logger&.warn("[RubyAPM] could not add breadcrumb: #{e.class}: #{e.message}")
+      nil
     end
 
     def notice_error(error)

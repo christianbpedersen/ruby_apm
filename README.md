@@ -28,6 +28,7 @@ RubyAPM.trace("Custom/Checkout/fraud check") { ... }   # time a block
 RubyAPM.set_transaction_name("Webhooks/stripe")        # rename the current transaction
 RubyAPM.add_attribute(:tenant, tenant.id)               # shown on traces
 RubyAPM.notice_error(e)                                 # record a handled exception
+RubyAPM.add_breadcrumb("Charged card", category: "payment", data: { amount: 5 })
 RubyAPM.ignore_transaction!                             # drop this one (health checks…)
 RubyAPM.in_transaction("Rake/import") { ... }           # instrument work outside requests/jobs
 
@@ -49,6 +50,12 @@ class AppSchema < GraphQL::Schema
   trace_with RubyAPM::Instrumentation::GraphQL::Trace, trace_scalars: false
 end
 ```
+
+## Breadcrumbs
+
+Each error event carries the last 50 things its request or job did before the
+error: SQL queries, `Net::HTTP` calls, cache operations and anything added with
+`RubyAPM.add_breadcrumb(message, category:, level:, data:)`.
 
 ## Configuration
 
@@ -89,6 +96,9 @@ Run the tests with `bundle exec rake test` and the overhead benchmark with
   a 2 s statement timeout and 200 ms lock timeout.
 - Database exception messages are scrubbed like SQL (PostgreSQL `DETAIL` lines
   are dropped); other messages pass through `error_message_filter` if set.
+- Breadcrumbs hold obfuscated SQL, redacted outbound paths and cache operation
+  names without keys. The message and `data` you pass to `add_breadcrumb` are
+  sent as written, so leave secrets and personal data out of them.
 - Request paths and outbound HTTP paths have token-like segments replaced by
   `:redacted`; query strings, headers, bodies, GraphQL variables and job
   arguments are never captured.

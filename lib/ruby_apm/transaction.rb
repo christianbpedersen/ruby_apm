@@ -81,14 +81,19 @@ module RubyAPM
     # An exception the app reported through Rails.error during this request.
     # Used as the cause when the response is a 5xx but nothing was raised past
     # the middleware.
-    attr_accessor :reported_error
+    attr_reader :reported_error
+
+    def reported_error=(error)
+      @reported_error = error
+      mark_error(error)
+    end
 
     # Expected exceptions (see Config#ignored_errors) are not recorded as errors.
     def error=(error)
       return if @config.ignored_error?(error)
 
       @error = error
-      note_error_time(error)
+      mark_error(error)
       RubyAPM.mark_noticed(error)
     end
 
@@ -105,12 +110,21 @@ module RubyAPM
       return if handled_errors.any? { |e| e.equal?(error) } || handled_errors.size >= MAX_HANDLED_ERRORS
 
       handled_errors << error
-      note_error_time(error)
+      mark_error(error)
     end
 
     # When the error was first seen (epoch seconds): the timestamp of its event.
     def error_time(error)
       @error_times&.[](error) || Time.now.to_f
+    end
+
+    # The breadcrumbs that had been added when the error was first seen.
+    def error_breadcrumbs(error)
+      @error_crumbs&.[](error) || []
+    end
+
+    def add_breadcrumb(category, message, level: "info", data: nil)
+      (@breadcrumbs ||= Breadcrumbs.new).add(category, message, level, data)
     end
 
     def self.current
@@ -262,8 +276,11 @@ module RubyAPM
 
     private
 
-    def note_error_time(error)
-      (@error_times ||= {}.compare_by_identity)[error] ||= Time.now.to_f if error
+    def mark_error(error)
+      return unless error
+
+      (@error_times ||= {}.compare_by_identity)[error] ||= Time.now.to_f
+      (@error_crumbs ||= {}.compare_by_identity)[error] ||= @breadcrumbs&.snapshot || []
     end
 
     def prune(segment)

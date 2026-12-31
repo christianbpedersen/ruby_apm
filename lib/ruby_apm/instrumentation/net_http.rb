@@ -49,10 +49,12 @@ module RubyAPM
             @ruby_apm_in_request = outer
             segment.failed = NetHttp.failed?(status, error)
             txn.finish_segment(segment)
+            path = Redact.outbound_path(req.path.to_s.split('?').first)
             if segment.in_tree
-              segment.attrs = { "url" => "#{use_ssl? ? 'https' : 'http'}://#{address}:#{port}#{Redact.outbound_path(req.path.to_s.split('?').first)}",
+              segment.attrs = { "url" => "#{use_ssl? ? 'https' : 'http'}://#{address}:#{port}#{path}",
                                 "status" => status }
             end
+            NetHttp.breadcrumb(txn, req.method, address, path, status, segment.failed)
           end
         end
 
@@ -73,6 +75,7 @@ module RubyAPM
               segment = txn.start_segment(Subscribers::Names.get("External", address, "CONNECT"), :external, start: started)
               segment.failed = true
               txn.finish_segment(segment)
+              NetHttp.breadcrumb(txn, "CONNECT", address, nil, nil, true)
             end
             raise
           end
@@ -91,6 +94,20 @@ module RubyAPM
         # Timeout.timeout around the call unwinds with an ExitException on
         # some versions of the timeout library.
         NO_RESPONSE.any? { |k| error.is_a?(k) } || error.class.name == "Timeout::ExitException"
+      end
+
+      def breadcrumb(txn, method, host, path, status, failed)
+        status = status&.to_i
+        level = if failed then "error"
+                elsif status.to_i >= 400 then "warning"
+                else "info"
+                end
+        host = Redact.utf8(host)
+        path &&= Redact.utf8(path)
+        data = { "method" => method, "host" => host, "path" => path, "status" => status }.compact
+        txn.add_breadcrumb("http", "#{method} #{host}#{path} #{status || '(no response)'}", level: level, data: data)
+      rescue StandardError => e
+        Subscribers.warn(e)
       end
 
       def install!

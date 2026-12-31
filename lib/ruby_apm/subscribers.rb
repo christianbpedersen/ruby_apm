@@ -33,6 +33,28 @@ module RubyAPM
       def publish_event(*); end
     end
 
+    class Cache < Segment
+      def initialize(operation)
+        name = "Cache/#{operation.delete('?')}".freeze
+        super(:cache) { |_| name }
+        @message = operation.delete("?").tr("_", " ").freeze
+      end
+
+      # Keys are left out of the breadcrumb: they often hold emails, tokens or
+      # IP addresses.
+      def finish(event, id, payload)
+        super
+        txn = Transaction.current
+        # A fetch hit has already left its "read hit".
+        return unless txn && @message != "fetch hit"
+
+        message = payload.key?(:hit) ? "#{@message} #{payload[:hit] ? 'hit' : 'miss'}" : @message
+        txn.add_breadcrumb("cache", message, level: payload[:exception] ? "error" : "info")
+      rescue StandardError => e
+        Subscribers.warn(e)
+      end
+    end
+
     class ProcessAction < Segment
       def initialize
         super(:controller) { |p| Names.controller(p[:controller], p[:action]) }
@@ -93,6 +115,8 @@ module RubyAPM
 
         segment = txn.finish_segment(payload)
         statement = segment&.statement
+        # A query cache hit has no statement on its segment.
+        breadcrumb(txn, statement || (SqlObfuscator.call(payload[:sql]) if payload[:cached]), segment, payload)
         return unless statement
 
         config = RubyAPM.config
@@ -113,6 +137,16 @@ module RubyAPM
         txn.record_sql(statement, segment.duration, location)
       rescue StandardError => e
         Subscribers.warn(e)
+      end
+
+      private
+
+      def breadcrumb(txn, statement, segment, payload)
+        return unless statement && segment
+
+        data = { "duration_ms" => segment.duration.round(2) }
+        data["cached"] = true if payload[:cached]
+        txn.add_breadcrumb("query", statement.sql, level: payload[:exception] ? "error" : "info", data: data)
       end
     end
 
@@ -217,7 +251,7 @@ module RubyAPM
       n.subscribe("perform.active_job", PerformJob.new)
       n.subscribe("enqueue.active_job", Segment.new(:job) { |p| Names.get("Job", job_name(p), "enqueue") })
       %w[read write delete exist? fetch_hit generate read_multi write_multi increment decrement].each do |op|
-        n.subscribe("cache_#{op}.active_support", Segment.new(:cache) { |_| "Cache/#{op.delete('?')}" })
+        n.subscribe("cache_#{op}.active_support", Cache.new(op))
       end
       n.subscribe("deliver.action_mailer", Segment.new(:external) { |p| "External/mail/#{p[:mailer]}" })
       @subscribed = true
