@@ -203,7 +203,7 @@ module RubyAPM
     def drain
       @mutex.synchronize do
         buckets = @buckets
-        traces = @traces
+        traces = select_traces
         @drained_slow_queries = @slow_queries
         reset!
         [buckets, traces]
@@ -236,12 +236,13 @@ module RubyAPM
     end
 
     def empty?
-      @mutex.synchronize { @buckets.empty? && @traces.empty? && @pending.empty? }
+      @mutex.synchronize { @buckets.empty? && @traces.empty? && @failed_traces.empty? && @pending.empty? }
     end
 
     def reset!
       @buckets = {}
       @traces = []
+      @failed_traces = []
       @slow_queries = []
       # Events kept since the last drain, per group and in total.
       @event_counts = Hash.new(0)
@@ -279,17 +280,29 @@ module RubyAPM
       }
     end
 
+    # Successful and failed requests are kept apart, so that neither can push
+    # the other out: one slowest trace per transaction name, and for failures
+    # per error class too. #select_traces shares the flush's slots between them.
     def add_trace(trace)
-      limit = @config.max_traces_per_flush
-      same = @traces.index { |t| t["tx"] == trace["tx"] && t["tx_type"] == trace["tx_type"] }
+      pool = trace["error"] ? @failed_traces : @traces
+      same = pool.index { |t| t["tx"] == trace["tx"] && t["tx_type"] == trace["tx_type"] && t["error"] == trace["error"] }
       if same
-        @traces[same] = trace if @traces[same]["duration"] < trace["duration"]
-      elsif @traces.size < limit
-        @traces << trace
+        pool[same] = trace if pool[same]["duration"] < trace["duration"]
+      elsif pool.size < @config.max_traces_per_flush
+        pool << trace
       else
-        fastest = @traces.each_with_index.min_by { |t, _| t["duration"] }
-        @traces[fastest[1]] = trace if fastest[0]["duration"] < trace["duration"]
+        fastest = pool.each_with_index.min_by { |t, _| t["duration"] }
+        pool[fastest[1]] = trace if fastest && fastest[0]["duration"] < trace["duration"]
       end
+    end
+
+    # Failed requests get up to half the slots (rounded down) ahead of
+    # successful ones, however fast they were. Slots one side leaves unused go
+    # to the other. Within each side the slowest win.
+    def select_traces
+      limit = @config.max_traces_per_flush
+      successful = @traces.max_by(limit - [@failed_traces.size, limit / 2].min) { |t| t["duration"] }
+      successful + @failed_traces.max_by(limit - successful.size) { |t| t["duration"] }
     end
 
     def add_slow_query(sample)
