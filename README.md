@@ -57,7 +57,7 @@ end
 | `flush_interval` | 10 | seconds between batches |
 | `apdex_t` | 500 | ms |
 | `trace_threshold` | 300 | ms; slower transactions are trace candidates |
-| `max_traces_per_flush` | 20 | slowest per transaction name |
+| `max_traces_per_flush` | 20 | slowest successful trace per transaction name, plus slowest failed (error or 5xx) one per name and error class; when over the limit, failed requests get up to half the slots and successful ones the rest, and either uses what the other leaves free |
 | `slow_query_threshold` | 100 | ms; sampled with backtrace and EXPLAIN |
 | `explain_slow_queries` | true | runs EXPLAIN on the reporter thread |
 | `sql_backtrace_threshold` | 10 | ms; records the calling app frame |
