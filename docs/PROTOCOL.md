@@ -90,6 +90,7 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `transaction_id` | string? | 32 hex chars, the same on every event and on the trace of one transaction; absent outside any request or job, and from agents up to 0.2.7 |
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,
@@ -103,11 +104,15 @@ are unaffected.
 
 ### Trace
 
-`tx_type`, `tx`, `ts`, `duration`, `uri`, `status`, `error` (class or null),
+`transaction_id` (32 hex chars; agents up to 0.2.7 send none), `tx_type`, `tx`,
+`ts`, `duration`, `uri`, `status`, `error` (class or null),
 `segments` (total segment count), `breakdown`, `attributes`, and `tree`:
 a nested node `[name, layer, start_ms, duration_ms, children, attrs?]`
 with `start_ms` relative to the transaction start. `attrs` carries `sql`,
 `key`, `loc` for SQL and `url`, `status` for external calls.
+
+The server links an error event to the trace with the same `transaction_id`,
+if it has that trace. Not every transaction with an event sends one.
 
 ### Slow query
 
