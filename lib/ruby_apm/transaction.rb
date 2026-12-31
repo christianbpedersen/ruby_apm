@@ -87,6 +87,7 @@ module RubyAPM
       return if @config.ignored_error?(error)
 
       @error = error
+      note_error_time(error)
       RubyAPM.mark_noticed(error)
     end
 
@@ -103,6 +104,12 @@ module RubyAPM
       return if handled_errors.any? { |e| e.equal?(error) } || handled_errors.size >= MAX_HANDLED_ERRORS
 
       handled_errors << error
+      note_error_time(error)
+    end
+
+    # When the error was first seen (epoch seconds): the timestamp of its event.
+    def error_time(error)
+      @error_times&.[](error) || Time.now.to_f
     end
 
     def self.current
@@ -252,6 +259,10 @@ module RubyAPM
     end
 
     private
+
+    def note_error_time(error)
+      (@error_times ||= {}.compare_by_identity)[error] ||= Time.now.to_f if error
+    end
 
     def prune(segment)
       siblings = segment.parent&.children

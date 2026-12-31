@@ -147,7 +147,8 @@ module RubyAPM
         "ts" => minute,
         "transactions" => bucket.transactions.map { |(type, name), stat| stat.to_wire(type, name) },
         "sql" => bucket.sql.map { |(type, name, _), agg| agg.to_wire(type, name) },
-        "errors" => bucket.errors.values
+        "errors" => bucket.errors.values,
+        "events" => bucket.events
       }
     end
 

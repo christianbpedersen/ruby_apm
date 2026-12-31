@@ -1,3 +1,5 @@
+require "securerandom"
+
 module RubyAPM
   # Folds finished transactions into per-minute buckets. The hot path holds the
   # mutex only while merging a handful of hashes; the reporter swaps the whole
@@ -6,6 +8,9 @@ module RubyAPM
     OVERFLOW_NAME = "Other/overflow"
     MAX_ERROR_GROUPS = 500
     MAX_BACKTRACE_LINES = 30
+    # Bounds memory and document size during an error storm. Occurrences past
+    # it are still counted in the errors rows, but send no event of their own.
+    MAX_EVENTS_PER_BUCKET = 500
 
     class TxStat
       attr_reader :count, :total, :min, :max, :sumsq, :errors, :apdex, :hist, :breakdown, :segments,
@@ -116,7 +121,7 @@ module RubyAPM
       end
     end
 
-    Bucket = Struct.new(:transactions, :sql, :errors)
+    Bucket = Struct.new(:transactions, :sql, :errors, :events)
 
     def initialize(config)
       @config = config
@@ -131,7 +136,7 @@ module RubyAPM
       trace = trace_candidate(txn)
 
       @mutex.synchronize do
-        bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}))
+        bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}, []))
         # While the server is unreachable nothing drains; keep memory bounded.
         @buckets.delete(@buckets.keys.min) while @buckets.size > MAX_BUCKETS
         age_out_names!
@@ -272,30 +277,46 @@ module RubyAPM
       at = Time.now.to_f
       minute = (at / 60).floor * 60
       @mutex.synchronize do
-        bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}))
-        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, handled: true)
+        bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}, []))
+        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, occurred_at: at, handled: true)
       end
     end
     public :record_unattributed_error
 
     def record_error(bucket, txn, name, error, handled: false)
-      write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at, handled: handled)
+      write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at,
+                                                  occurred_at: txn.error_time(error), handled: handled)
     end
 
-    def write_error(bucket, type, name, error, uri:, at:, handled:)
-      klass = error_class(error)
-      message = Redact.error_message(error, @config)
+    # Counts the occurrence in its errors row and records it as an event.
+    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:)
+      name = Redact.utf8(name)
+      klass = Redact.utf8(error_class(error))
+      message = Redact.utf8(Redact.error_message(error, @config))
       key = [type, name, klass, message]
       entry = bucket.errors[key]
-      unless entry
-        return if bucket.errors.size >= MAX_ERROR_GROUPS
-        backtrace = error.respond_to?(:backtrace) ? self.class.trim_backtrace(error.backtrace) : []
-        entry = bucket.errors[key] = { "tx_type" => type.to_s, "tx" => name, "class" => klass, "message" => message,
+      return if !entry && bucket.errors.size >= MAX_ERROR_GROUPS
+
+      keep_event = bucket.events.size < MAX_EVENTS_PER_BUCKET
+      backtrace = error_backtrace(error) if keep_event || !entry
+      uri = uri && Redact.utf8(uri)
+      entry ||= bucket.errors[key] = { "tx_type" => type.to_s, "tx" => name, "class" => klass, "message" => message,
                                        "backtrace" => backtrace, "count" => 0, "uri" => uri, "handled" => true }
-      end
       entry["count"] += 1
       entry["handled"] &&= handled # unhandled if any occurrence failed its transaction
       entry["last_at"] = at.round(3)
+      return unless keep_event
+
+      # The id is assigned once, so a re-sent bucket carries the same events.
+      bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
+                         "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
+                         "uri" => uri }
+    end
+
+    def error_backtrace(error)
+      return [] unless error.respond_to?(:backtrace)
+
+      self.class.trim_backtrace(error.backtrace).map { |line| Redact.utf8(line) }
     end
 
     BACKTRACE_HEAD = 8
