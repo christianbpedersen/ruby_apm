@@ -272,6 +272,7 @@ module RubyAPM
     def trace_candidate(txn)
       return nil if txn.duration < @config.trace_threshold && !txn.error
       {
+        "transaction_id" => txn.transaction_id,
         "tx_type" => txn.type.to_s, "tx" => txn.name, "ts" => txn.started_at.round(3), "duration" => txn.duration.round(3),
         "uri" => txn.uri, "status" => txn.status, "error" => txn.error && error_class(txn.error),
         "segments" => txn.segment_count, "breakdown" => txn.breakdown.transform_keys(&:to_s).transform_values { |v| v.round(3) },
@@ -330,11 +331,12 @@ module RubyAPM
 
     def record_error(bucket, txn, name, error, handled: false)
       write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at,
-                                                  occurred_at: txn.error_time(error), handled: handled)
+                                                  occurred_at: txn.error_time(error), handled: handled,
+                                                  transaction_id: txn.transaction_id)
     end
 
     # Counts the occurrence in its errors row and records it as an event.
-    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:)
+    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:, transaction_id: nil)
       name = Redact.utf8(name)
       klass = Redact.utf8(error_class(error))
       message = Redact.utf8(Redact.error_message(error, @config))
@@ -360,9 +362,11 @@ module RubyAPM
       backtrace ||= error_backtrace(error)
 
       # The id is assigned once, so a re-sent bucket carries the same events.
-      bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
-                         "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+      event = { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
+                "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
+                "uri" => uri }
+      event["transaction_id"] = transaction_id if transaction_id
+      bucket.events << event
     end
 
     def error_backtrace(error)

@@ -1,3 +1,4 @@
+require "securerandom"
 require "socket"
 require "set"
 require "ruby_apm/version"

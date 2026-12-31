@@ -83,6 +83,12 @@ module RubyAPM
     # the middleware.
     attr_accessor :reported_error
 
+    # Sent on the trace and on every error event, so the server can tell which
+    # trace an error happened in. Made on first use: most transactions send neither.
+    def transaction_id
+      @transaction_id ||= SecureRandom.hex(16)
+    end
+
     # Expected exceptions (see Config#ignored_errors) are not recorded as errors.
     def error=(error)
       return if @config.ignored_error?(error)
