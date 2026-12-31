@@ -107,7 +107,13 @@ are unaffected.
 `segments` (total segment count), `breakdown`, `attributes`, and `tree`:
 a nested node `[name, layer, start_ms, duration_ms, children, attrs?]`
 with `start_ms` relative to the transaction start. `attrs` carries `sql`,
-`key`, `loc` for SQL and `url`, `status` for external calls.
+`key`, `loc` for SQL and `url`, `status` for external calls. `status` is null
+when no response arrived. A failed call (see `failed` under Segment) also
+carries `failed: true` and, when an exception is why it failed (timeout,
+refused, reset), `error`: the exception class, never its message. For
+`External/<host>/CONNECT` the `url` is scheme, host and port. Agents up to
+0.2.7 send neither field; the server then treats a 5xx `status` and any
+CONNECT call as failed.
 
 ### Slow query
 

@@ -50,8 +50,9 @@ module RubyAPM
             segment.failed = NetHttp.failed?(status, error)
             txn.finish_segment(segment)
             if segment.in_tree
-              segment.attrs = { "url" => "#{use_ssl? ? 'https' : 'http'}://#{address}:#{port}#{Redact.outbound_path(req.path.to_s.split('?').first)}",
-                                "status" => status }
+              path = Redact.outbound_path(req.path.to_s.split('?').first)
+              segment.attrs = { "url" => "#{ruby_apm_origin}#{path}", "status" => status }
+                              .merge(NetHttp.failure_attrs(status, error))
             end
           end
         end
@@ -73,9 +74,16 @@ module RubyAPM
               segment = txn.start_segment(Subscribers::Names.get("External", address, "CONNECT"), :external, start: started)
               segment.failed = true
               txn.finish_segment(segment)
+              if segment.in_tree
+                segment.attrs = { "url" => ruby_apm_origin, "status" => nil }.merge(NetHttp.failure_attrs(nil, e))
+              end
             end
             raise
           end
+        end
+
+        def ruby_apm_origin
+          "#{use_ssl? ? 'https' : 'http'}://#{address}:#{port}"
         end
       end
 
@@ -84,13 +92,29 @@ module RubyAPM
       # +status+ is the response code, nil if none arrived; +error+ is what the
       # call raised, if anything.
       def failed?(status, error)
-        return true if status.to_i >= 500
+        status.to_i >= 500 || broke?(status, error)
+      end
+
+      # Whether +error+ is the dependency's failure to answer, as opposed to
+      # nothing raised or an error of the caller's own.
+      def broke?(status, error)
         return false unless error
         return CUT_OFF.any? { |k| error.is_a?(k) } if status
 
         # Timeout.timeout around the call unwinds with an ExitException on
         # some versions of the timeout library.
         NO_RESPONSE.any? { |k| error.is_a?(k) } || error.class.name == "Timeout::ExitException"
+      end
+
+      # What a trace says about a failed call: nothing for a good one. Only
+      # the class of the exception is sent, as messages can carry personal data.
+      def failure_attrs(status, error)
+        return {} unless failed?(status, error)
+        return { "failed" => true } unless broke?(status, error)
+
+        # The app sees Timeout::Error, not the internal class that unwinds to it.
+        name = error.class.name == "Timeout::ExitException" ? "Timeout::Error" : error.class.name
+        { "failed" => true, "error" => name }
       end
 
       def install!
