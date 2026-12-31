@@ -40,6 +40,18 @@ module RubyAPM
     # Every occurrence is counted either way.
     attr_accessor :max_error_events_per_flush
 
+    # Fraction of error occurrences, 0.0 to 1.0, that may send an event of
+    # their own. Every occurrence is counted either way.
+    attr_reader :error_sample_rate
+
+    def error_sample_rate=(rate)
+      unless rate.is_a?(Numeric) && rate.real? && rate >= 0 && rate <= 1
+        raise ArgumentError, "error_sample_rate must be a number from 0.0 to 1.0, got #{rate.inspect}"
+      end
+
+      @error_sample_rate = rate.to_f
+    end
+
     # Cardinality guards so a buggy naming scheme cannot blow up memory.
     attr_accessor :max_transaction_names, :max_sql_statements
 
@@ -113,6 +125,7 @@ module RubyAPM
       @graphql_field_trace_threshold = 1.0
       @instrument_instantiation = false
       @max_error_events_per_flush = 100
+      @error_sample_rate = 1.0
       @max_transaction_names = 2_000
       @max_sql_statements = 5_000
       @ignored_errors = %w[ActiveRecord::RecordNotFound ActionController::RoutingError ActionController::UnknownFormat

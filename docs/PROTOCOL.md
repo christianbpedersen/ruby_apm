@@ -77,7 +77,9 @@ over the slow-query threshold).
 ### Event
 
 One per sampled error occurrence, in the same bucket as the Error row that counts it.
-Agents up to 0.2.3 send no `events`.
+Agents up to 0.2.3 send no `events`. An agent samples occurrences at
+`error_sample_rate` (default 1.0, all of them); those it drops are still
+counted in `errors`.
 
 | Field | Type | |
 |---|---|---|
@@ -90,6 +92,7 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `sample_rate` | float | the `error_sample_rate` the event was sampled at; agents up to 0.2.7 omit it |
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,

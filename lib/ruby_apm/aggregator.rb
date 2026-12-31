@@ -350,6 +350,9 @@ module RubyAPM
       entry["handled"] &&= handled # unhandled if any occurrence failed its transaction
       entry["last_at"] = at.round(3)
 
+      # Sampled before the caps, so that a dropped event takes no room in them.
+      rate = @config.error_sample_rate
+      return if rate < 1.0 && rand >= rate
       return if @event_total >= @config.max_error_events_per_flush
 
       group = self.class.error_group(klass, message, entry["backtrace"])
@@ -362,7 +365,7 @@ module RubyAPM
       # The id is assigned once, so a re-sent bucket carries the same events.
       bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
                          "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+                         "uri" => uri, "sample_rate" => rate }
     end
 
     def error_backtrace(error)

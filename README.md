@@ -64,6 +64,7 @@ end
 | `n_plus_one_threshold` | 10 | identical statements per request |
 | `graphql_field_trace_threshold` | 1 | ms; faster fields are counted but not kept in traces |
 | `max_error_events_per_flush` | 100 | error events shipped per flush, at most 10 per error group; all occurrences are counted |
+| `error_sample_rate` | 1.0 | fraction of error events shipped, from 0.0 (none) to 1.0 (all); all occurrences are counted. Anything else raises `ArgumentError` |
 | `ignored_errors` | RecordNotFound, RoutingError, malformed request bodies, … | not counted as errors |
 | `ignore_paths` | `/assets`, `/up`, `/favicon` | |
 | `auto_instrument_paths` | `[]` | e.g. `%w[app/services]` |
