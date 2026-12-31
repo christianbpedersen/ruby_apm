@@ -15,6 +15,7 @@ module RubyAPM
       txn = Transaction.new(type: :web, uri: Redact.path(env["PATH_INFO"]))
       txn.queue_time = queue_time(env, txn.started_at)
       Transaction.current = txn
+      request = RequestInfo.snapshot(env)
       status = nil
       begin
         status, headers, body = @app.call(env)
@@ -27,6 +28,8 @@ module RubyAPM
         Transaction.current = nil
         txn.status ||= status.to_i if status
         explain_server_error(env, txn)
+        # Only errors send it, so successful requests skip the filtering.
+        txn.request = RequestInfo.build(request, env) if txn.error || txn.handled_errors.any?
         txn.name ||= fallback_name(env, txn.status)
         txn.finish
         RubyAPM.record(txn)

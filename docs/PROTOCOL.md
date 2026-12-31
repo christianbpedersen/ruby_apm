@@ -90,6 +90,16 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `request` | object? | web requests only, see below; absent for jobs and unattributed errors |
+
+`request` holds `method`, `url` (scheme, host and redacted path, no query),
+`query` (the query string, possibly empty), `headers` and `request_id`
+(string or null). `headers` has at most `User-Agent`, `Referer`, `Accept`,
+`Accept-Language`, `Content-Type`, `Content-Length` and `Host`; no other header
+is read, so `Authorization` and cookies never leave the app. Query values
+matching the app's `filter_parameters` (without Rails: password, token, secret,
+key, auth, crypt, salt, otp, ssn, cvv) are `[FILTERED]`, also in `Referer`,
+whose path is redacted like `url`. Agents up to 0.2.7 send no `request`.
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,

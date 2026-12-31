@@ -90,8 +90,15 @@ Run the tests with `bundle exec rake test` and the overhead benchmark with
 - Database exception messages are scrubbed like SQL (PostgreSQL `DETAIL` lines
   are dropped); other messages pass through `error_message_filter` if set.
 - Request paths and outbound HTTP paths have token-like segments replaced by
-  `:redacted`; query strings, headers, bodies, GraphQL variables and job
-  arguments are never captured.
+  `:redacted`; bodies, GraphQL variables and job arguments are never captured.
+- Web error events (not successful requests) carry the request: method, URL,
+  query string, request id and the `User-Agent`, `Referer`, `Accept`,
+  `Accept-Language`, `Content-Type`, `Content-Length` and `Host` headers. No
+  other header is read, so `Authorization` and cookies stay in the app. Query
+  values matching your `filter_parameters` (without Rails: password, token,
+  secret, key, auth, crypt, salt, otp, ssn, cvv) become `[FILTERED]`, in the
+  `Referer` too. Other values are sent as they are, so list any sensitive
+  parameter in `filter_parameters`.
 
 ## Errors and Sentry
 

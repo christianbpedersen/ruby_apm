@@ -82,6 +82,8 @@ module RubyAPM
     # Used as the cause when the response is a 5xx but nothing was raised past
     # the middleware.
     attr_accessor :reported_error
+    # A web request's method, URL and so on, for its error events (see RequestInfo).
+    attr_accessor :request
 
     # Expected exceptions (see Config#ignored_errors) are not recorded as errors.
     def error=(error)
