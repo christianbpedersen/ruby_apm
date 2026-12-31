@@ -63,7 +63,7 @@ end
 | `sql_backtrace_threshold` | 10 | ms; records the calling app frame |
 | `n_plus_one_threshold` | 10 | identical statements per request |
 | `graphql_field_trace_threshold` | 1 | ms; faster fields are counted but not kept in traces |
-| `ignored_errors` | RecordNotFound, RoutingError, … | not counted as errors |
+| `ignored_errors` | RecordNotFound, RoutingError, malformed request bodies, … | not counted as errors |
 | `ignore_paths` | `/assets`, `/up`, `/favicon` | |
 | `auto_instrument_paths` | `[]` | e.g. `%w[app/services]` |
 | `instrument_instantiation` | false | split model instantiation out of ActiveRecord time |
