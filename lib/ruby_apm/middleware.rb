@@ -20,7 +20,7 @@ module RubyAPM
         status, headers, body = @app.call(env)
         [status, headers, body]
       rescue Exception => e # rubocop:disable Lint/RescueException
-        txn.error ||= e
+        txn.escaped_with(e, "rack")
         status = 500
         raise
       ensure
@@ -47,9 +47,17 @@ module RubyAPM
     # error page and leaves the exception in the env; an app that rescues and
     # renders a 500 itself may still have reported it through Rails.error.
     def explain_server_error(env, txn)
-      return if txn.error || txn.status.to_i < 500
+      return if txn.status.to_i < 500
 
-      txn.error = env["action_dispatch.exception"] || txn.reported_error || ServerErrorResponse.new(txn.status.to_i)
+      if (rendered = env["action_dispatch.exception"])
+        txn.escaped_with(rendered, "rack")
+      elsif txn.error
+        nil
+      elsif txn.reported_error
+        txn.fail_with(txn.reported_error, "rails.error")
+      else
+        txn.fail_with(ServerErrorResponse.new(txn.status.to_i), "rack")
+      end
     end
 
     # Rack apps that are not Rails controllers (mounted engines, Sinatra, 404s).

@@ -90,6 +90,15 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `mechanism` | string | what caught it, below. Agents up to 0.2.7 send none |
+
+`mechanism` is `rack` (an exception escaping the middleware or rendered by
+Rails as a 5xx, or a 5xx with no exception at all), `sidekiq`, `active_job`,
+`rails.error` (a 5xx whose only exception was reported through `Rails.error`),
+`sentry`, or `manual` (`capture_exception`, `notice_error`, or an exception
+escaping `in_transaction`). An exception reported and then raised has the
+mechanism of where it escaped. An ActiveJob running on Sidekiq fails through
+both and is reported as `sidekiq`.
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,

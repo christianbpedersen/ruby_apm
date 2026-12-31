@@ -20,7 +20,7 @@ module RubyAPM
           begin
             yield
           rescue Exception => e # rubocop:disable Lint/RescueException
-            txn.error = e
+            txn.fail_with(e, "sidekiq")
             raise
           ensure
             txn.finish_segment(segment)

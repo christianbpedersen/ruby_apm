@@ -57,7 +57,7 @@ module RubyAPM
         super
         txn.status ||= payload[:status].to_i if payload[:status]
         if (error = payload[:exception_object])
-          txn.error ||= error
+          txn.escaped_with(error, "rack")
           txn.status ||= 500
         end
       end
@@ -148,7 +148,7 @@ module RubyAPM
 
         if txn.attributes[:__owner].equal?(payload)
           txn.attributes.delete(:__owner)
-          txn.error ||= payload[:exception_object] if payload[:exception_object]
+          txn.escaped_with(payload[:exception_object], "active_job") if payload[:exception_object]
           Transaction.current = nil
           txn.finish
           RubyAPM.record(txn)

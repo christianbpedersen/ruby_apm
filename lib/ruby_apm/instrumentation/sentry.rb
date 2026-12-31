@@ -25,7 +25,7 @@ module RubyAPM
         return unless exception.is_a?(Exception)
         return unless sentry_would_capture?(exception)
 
-        RubyAPM.capture_exception(exception)
+        RubyAPM.capture_handled(exception, "sentry")
       rescue StandardError => e
         Subscribers.warn(e)
       end

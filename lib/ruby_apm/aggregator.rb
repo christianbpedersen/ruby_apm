@@ -191,8 +191,10 @@ module RubyAPM
           agg.add(stat)
         end
 
-        record_error(bucket, txn, name, txn.error) if txn.error
-        txn.handled_errors.each { |e| record_error(bucket, txn, name, e, handled: true) unless e.equal?(txn.error) }
+        record_error(bucket, txn, name, txn.error, mechanism: txn.error_mechanism) if txn.error
+        txn.handled_errors.each do |e|
+          record_error(bucket, txn, name, e, mechanism: txn.handled_mechanism(e), handled: true) unless e.equal?(txn.error)
+        end
 
         add_trace(trace) if trace
         txn.slow_queries.each { |q| add_slow_query(q.merge(tx_type: txn.type.to_s, tx: name, uri: txn.uri)) }
@@ -318,23 +320,25 @@ module RubyAPM
 
     # An error reported outside any request or job (a thread, a rake task
     # without in_transaction): kept as an error group of its own.
-    def record_unattributed_error(error)
+    def record_unattributed_error(error, mechanism)
       at = Time.now.to_f
       minute = (at / 60).floor * 60
       @mutex.synchronize do
         bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}, []))
-        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, occurred_at: at, handled: true)
+        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, occurred_at: at, handled: true,
+                                                                  mechanism: mechanism)
       end
     end
     public :record_unattributed_error
 
-    def record_error(bucket, txn, name, error, handled: false)
+    def record_error(bucket, txn, name, error, mechanism:, handled: false)
       write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at,
-                                                  occurred_at: txn.error_time(error), handled: handled)
+                                                  occurred_at: txn.error_time(error), handled: handled,
+                                                  mechanism: mechanism)
     end
 
     # Counts the occurrence in its errors row and records it as an event.
-    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:)
+    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:, mechanism:)
       name = Redact.utf8(name)
       klass = Redact.utf8(error_class(error))
       message = Redact.utf8(Redact.error_message(error, @config))
@@ -362,7 +366,7 @@ module RubyAPM
       # The id is assigned once, so a re-sent bucket carries the same events.
       bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
                          "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+                         "mechanism" => mechanism, "uri" => uri }
     end
 
     def error_backtrace(error)

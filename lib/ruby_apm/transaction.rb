@@ -77,19 +77,33 @@ module RubyAPM
     attr_reader :type, :started_at, :segments, :sql, :breakdown, :root, :attributes, :slow_queries
     attr_accessor :name, :status, :uri, :queue_time, :duration, :ignored
     attr_reader :gc_ms, :allocations
-    attr_reader :error
+    # The failing exception, and which integration caught it (see PROTOCOL.md).
+    attr_reader :error, :error_mechanism
     # An exception the app reported through Rails.error during this request.
     # Used as the cause when the response is a 5xx but nothing was raised past
     # the middleware.
     attr_accessor :reported_error
 
     # Expected exceptions (see Config#ignored_errors) are not recorded as errors.
+    # Failing a transaction by hand, outside any integration.
     def error=(error)
+      fail_with(error, "manual")
+    end
+
+    def fail_with(error, mechanism)
       return if @config.ignored_error?(error)
 
       @error = error
+      @error_mechanism = mechanism
       note_error_time(error)
       RubyAPM.mark_noticed(error)
+    end
+
+    # For an exception seen on its way out: it does not displace a different
+    # one recorded earlier, but if it is the same object (noticed by hand, then
+    # raised) the integration it escaped through is what caught it.
+    def escaped_with(error, mechanism)
+      fail_with(error, mechanism) if @error.nil? || @error.equal?(error)
     end
 
     MAX_HANDLED_ERRORS = 20
@@ -100,11 +114,16 @@ module RubyAPM
       @handled_errors ||= []
     end
 
-    def notice_handled_error(error)
+    def handled_mechanism(error)
+      @handled_mechanisms&.[](error)
+    end
+
+    def notice_handled_error(error, mechanism)
       return if @config.ignored_error?(error) || error.equal?(@error)
       return if handled_errors.any? { |e| e.equal?(error) } || handled_errors.size >= MAX_HANDLED_ERRORS
 
       handled_errors << error
+      (@handled_mechanisms ||= {}.compare_by_identity)[error] = mechanism
       note_error_time(error)
     end
 

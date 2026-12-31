@@ -88,7 +88,7 @@ module RubyAPM
       begin
         yield
       rescue Exception => e # rubocop:disable Lint/RescueException
-        txn.error = e
+        txn.fail_with(e, "manual")
         raise
       ensure
         Transaction.current = nil
@@ -129,7 +129,7 @@ module RubyAPM
 
     def notice_error(error)
       txn = Transaction.current
-      txn.error ||= error if txn
+      txn.fail_with(error, "manual") if txn && !txn.error
     end
 
     # Records an exception the app reported but handled (as Sentry would
@@ -137,14 +137,20 @@ module RubyAPM
     # or an unattributed error group outside any transaction. Each exception
     # object is recorded once, however many times it is reported.
     def capture_exception(error)
+      capture_handled(error, "manual")
+    end
+
+    # #capture_exception for integrations, which name themselves as the
+    # event's mechanism.
+    def capture_handled(error, mechanism)
       return unless started? && error.is_a?(Exception)
       return if noticed?(error) || config.ignored_error?(error)
 
       mark_noticed(error)
       if (txn = Transaction.current)
-        txn.notice_handled_error(error)
+        txn.notice_handled_error(error, mechanism)
       else
-        aggregator.record_unattributed_error(error)
+        aggregator.record_unattributed_error(error, mechanism)
       end
     end
 
