@@ -117,7 +117,7 @@ module RubyAPM
       @max_sql_statements = 5_000
       @ignored_errors = %w[ActiveRecord::RecordNotFound ActionController::RoutingError ActionController::UnknownFormat
                            ActionController::InvalidAuthenticityToken ActionController::BadRequest ActionController::ParameterMissing
-                           AbstractController::ActionNotFound]
+                           AbstractController::ActionNotFound ActionDispatch::Http::Parameters::ParseError]
       @ignore_paths = [%r{\A/assets/}, %r{\A/up\z}, %r{\A/favicon}]
       @auto_instrument_paths = []
       @open_timeout = 2
