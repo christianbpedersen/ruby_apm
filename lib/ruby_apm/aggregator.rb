@@ -358,11 +358,14 @@ module RubyAPM
       @event_counts[group] += 1
       @event_total += 1
       backtrace ||= error_backtrace(error)
+      frames, dropped = Frames.call(error)
 
       # The id is assigned once, so a re-sent bucket carries the same events.
-      bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
-                         "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+      event = { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
+                "class" => klass, "message" => message, "backtrace" => backtrace, "frames" => frames,
+                "handled" => handled, "uri" => uri }
+      event["frames_dropped"] = dropped if dropped.positive?
+      bucket.events << event
     end
 
     def error_backtrace(error)

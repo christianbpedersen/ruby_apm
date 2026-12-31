@@ -88,8 +88,16 @@ Agents up to 0.2.3 send no `events`.
 | `class` | string | exception class |
 | `message` | string | redacted, ≤ 500 characters |
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
+| `frames` | array of Frame | the same stack, structured, innermost first; at most 100 |
+| `frames_dropped` | int? | present when the stack had more than 100 frames: how many were left out between the innermost 50 and the outermost 50 |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+
+**Frame** — `filename` (relative to `Rails.root`; for gem files, starting at
+the gem directory, e.g. `rack-3.1.0/lib/rack/head.rb`; otherwise the full
+path), `lineno`, `function` (string or null) and `in_app` (true exactly for
+files under `Rails.root`, outside its `vendor/` and any `/gems/` directory).
+Agents up to 0.2.7 send no `frames`.
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,
