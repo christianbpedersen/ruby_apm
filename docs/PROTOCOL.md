@@ -76,7 +76,7 @@ over the slow-query threshold).
 
 ### Event
 
-One per error occurrence, in the same bucket as the Error row that counts it.
+One per sampled error occurrence, in the same bucket as the Error row that counts it.
 Agents up to 0.2.3 send no `events`.
 
 | Field | Type | |
@@ -91,18 +91,22 @@ Agents up to 0.2.3 send no `events`.
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
 
-An agent sends at most 500 events per bucket. Occurrences past that are still
-counted in `errors`.
+An agent sends at most `max_error_events_per_flush` (default 100) events per
+document, and at most 10 per error group (class, message with numbers replaced,
+first backtrace line). Occurrences past that are still counted in `errors`.
 
 The app's `before_send` hook may change an event, adding or removing fields, or
 drop it. A changed event's Error row takes its `tx_type`, `tx`, `class`,
 `message`, `backtrace` and `uri` from the changed event. A dropped event is
 not sent, but its occurrence is still counted in an Error row with the
-original fields.
+original fields. Dropped events do not count towards the limits above, which
+apply to events as the hook returned them.
 
 The server stores each event whole, once per app and `id`, under the
 fingerprint of the Error row with the same `tx_type`, `tx`, `class` and
-`message` in its bucket.
+`message` in its bucket. It keeps at most 100 events per error group per clock
+hour (by the event's `ts`) and ignores the rest; counts come from `errors` and
+are unaffected.
 
 ### Trace
 

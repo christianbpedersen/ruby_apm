@@ -63,6 +63,7 @@ module RubyAPM
       slow = @aggregator.take_slow_queries
       runtime = @runtime.sample
       wire_buckets = @aggregator.take_pending + buckets.map { |minute, bucket| bucket_to_wire(minute, bucket) }
+      Aggregator.cap_events(wire_buckets, @config.max_error_events_per_flush)
       return true if wire_buckets.empty? && traces.empty? && slow.empty? && runtime.nil?
 
       @explainer.explain(slow)

@@ -8,9 +8,10 @@ module RubyAPM
     OVERFLOW_NAME = "Other/overflow"
     MAX_ERROR_GROUPS = 500
     MAX_BACKTRACE_LINES = 30
-    # Bounds memory and document size during an error storm. Occurrences past
-    # it are still counted in the errors rows, but send no event of their own.
-    MAX_EVENTS_PER_BUCKET = 500
+    # With config.max_error_events_per_flush, bounds memory and document size
+    # during an error storm. Occurrences past either cap are still counted in
+    # the errors rows, but send no event of their own.
+    MAX_EVENTS_PER_GROUP = 10
 
     class TxStat
       attr_reader :count, :total, :min, :max, :sumsq, :errors, :apdex, :hist, :breakdown, :segments,
@@ -126,6 +127,32 @@ module RubyAPM
 
     Bucket = Struct.new(:transactions, :sql, :errors, :events)
 
+    # The group the server files an error under: class, message with the numbers
+    # taken out, and first frame. before_send may have removed the message or
+    # made it something other than a String.
+    def self.error_group(klass, message, backtrace)
+      [klass, message.to_s.gsub(/\b0x\h+\b/, "0x?").gsub(/\d+/, "?")[0, 300], Array(backtrace).first]
+    end
+
+    # Applies the per-flush caps across all the minutes of one document: buckets
+    # kept from a failed POST were each capped within their own flush.
+    def self.cap_events(wire_buckets, max)
+      total = 0
+      per_group = Hash.new(0)
+      wire_buckets.each do |bucket|
+        groups = bucket["errors"].to_h do |row|
+          [row.values_at("tx_type", "tx", "class", "message"), error_group(row["class"], row["message"], row["backtrace"])]
+        end
+        bucket["events"] = bucket["events"].select do |event|
+          group = groups[event.values_at("tx_type", "tx", "class", "message")]
+          next false if total >= max || per_group[group] >= MAX_EVENTS_PER_GROUP
+
+          per_group[group] += 1
+          total += 1
+        end
+      end
+    end
+
     def initialize(config)
       @config = config
       @mutex = Mutex.new
@@ -211,6 +238,9 @@ module RubyAPM
       @traces = []
       @failed_traces = []
       @slow_queries = []
+      # Events kept since the last drain, per group and in total.
+      @event_counts = Hash.new(0)
+      @event_total = 0
       @names ||= Set.new
       @names_since ||= Time.now.to_f
       @pending ||= []
@@ -315,7 +345,7 @@ module RubyAPM
     end
 
     # Builds the occurrence's event and passes it through before_send. This
-    # runs for every occurrence, including those past MAX_EVENTS_PER_BUCKET,
+    # runs for every occurrence, including those past the event caps,
     # because the errors row must not carry what the hook removes.
     def prepare_error(type, name, error, uri:, at:, occurred_at:, handled:)
       # The id is assigned once, so a re-sent bucket carries the same events.
@@ -340,7 +370,16 @@ module RubyAPM
       entry["count"] += 1
       entry["handled"] &&= handled # unhandled if any occurrence failed its transaction
       entry["last_at"] = at.round(3)
-      bucket.events << event if event && bucket.events.size < MAX_EVENTS_PER_BUCKET
+
+      # An event before_send dropped takes no room under either cap.
+      return unless event && @event_total < @config.max_error_events_per_flush
+
+      group = self.class.error_group(entry["class"], entry["message"], entry["backtrace"])
+      return if @event_counts[group] >= MAX_EVENTS_PER_GROUP
+
+      @event_counts[group] += 1
+      @event_total += 1
+      bucket.events << event
     end
 
     def error_backtrace(error)

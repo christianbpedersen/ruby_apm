@@ -63,6 +63,7 @@ end
 | `sql_backtrace_threshold` | 10 | ms; records the calling app frame |
 | `n_plus_one_threshold` | 10 | identical statements per request |
 | `graphql_field_trace_threshold` | 1 | ms; faster fields are counted but not kept in traces |
+| `max_error_events_per_flush` | 100 | error events shipped per flush, at most 10 per error group; all occurrences are counted |
 | `ignored_errors` | RecordNotFound, RoutingError, malformed request bodies, … | not counted as errors |
 | `ignore_paths` | `/assets`, `/up`, `/favicon` | |
 | `auto_instrument_paths` | `[]` | e.g. `%w[app/services]` |
@@ -104,7 +105,8 @@ end
 ```
 
 `event` is a Hash with the [protocol's](docs/PROTOCOL.md) string keys, and what
-you return is what ships. It runs once for each error occurrence, on the thread
+you return is what ships. It runs once for each error occurrence, including
+those past `max_error_events_per_flush` whose event is not sent, on the thread
 that records it, so keep it fast. `exception` is nil for a 5xx response that no
 exception explains. If the hook raises, the event ships unchanged and a warning
 is logged; returning anything but a Hash or nil drops the event, with a warning.
