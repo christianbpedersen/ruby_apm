@@ -10,7 +10,7 @@ module RubyAPM
     # name, category, start offset (ms), duration (ms), children, extra attrs
     class Segment
       attr_accessor :name, :category, :start, :duration, :children, :child_time, :token, :parent, :in_tree,
-                    :fiber, :active_since, :accumulated, :statement, :location
+                    :fiber, :active_since, :accumulated, :statement, :location, :failed
       attr_writer :attrs
 
       def initialize(name, category, start, token, parent)
@@ -51,7 +51,7 @@ module RubyAPM
 
     # Per-transaction rollup of one segment name.
     class SegmentStat
-      attr_accessor :category, :count, :total, :exclusive, :min, :max
+      attr_accessor :category, :count, :total, :exclusive, :min, :max, :failed
 
       def initialize(category)
         @category = category
@@ -60,6 +60,7 @@ module RubyAPM
         @exclusive = 0.0
         @min = Float::INFINITY
         @max = 0.0
+        @failed = 0
       end
 
       def add(duration, exclusive)
@@ -142,9 +143,10 @@ module RubyAPM
       @stack = [@root]
     end
 
-    def start_segment(name, category, token = nil)
+    # +start+ backdates a segment that is only recorded once it has failed.
+    def start_segment(name, category, token = nil, start: RubyAPM.clock)
       parent = @stack.last
-      segment = Segment.new(name, category, RubyAPM.clock, token, parent)
+      segment = Segment.new(name, category, start, token, parent)
       if parent.in_tree && @segment_count < @max_segments
         @segment_count += 1
         segment.in_tree = true
@@ -289,6 +291,7 @@ module RubyAPM
 
       stat = (@segments[segment.name] ||= SegmentStat.new(segment.category))
       stat.add(duration, exclusive)
+      stat.failed += 1 if segment.failed
     end
   end
 end

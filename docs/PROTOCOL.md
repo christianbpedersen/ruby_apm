@@ -57,7 +57,12 @@ graphql), `segments` ([Segment]).
 (`<Layer prefix>/...`, e.g. `Database/users/select`,
 `External/api.stripe.com/POST`, `GraphQL/field/Product.reviews`), `cat`
 (layer), `count`, `total` (inclusive ms), `excl` (exclusive ms), `min`,
-`max`, `txns` (transactions that touched it).
+`max`, `txns` (transactions that touched it). `external` segments also carry
+`failed`: how many of the `count` calls got an HTTP 5xx or no response
+(timeout, refused, reset). 4xx responses are not failures. It is counted in
+every transaction, traced or not. A connection that cannot be opened before
+there is a request is a call named `External/<host>/CONNECT`. Agents that
+predate the field omit it, and the server reads that as 0.
 
 **Sql** — per (transaction, statement): `tx_type`, `tx`, `key` (md5 of the
 obfuscated SQL), `sql` (obfuscated: no literals), `op`, `table`, `count`,

@@ -53,13 +53,14 @@ module RubyAPM
 
         txn.breakdown.each { |cat, ms| @breakdown[cat] += ms }
         txn.segments.each do |name, s|
-          agg = (@segments[name] ||= [s.category, 0, 0.0, 0.0, Float::INFINITY, 0.0, 0])
+          agg = (@segments[name] ||= [s.category, 0, 0.0, 0.0, Float::INFINITY, 0.0, 0, 0])
           agg[1] += s.count
           agg[2] += s.total
           agg[3] += s.exclusive
           agg[4] = s.min if s.min < agg[4]
           agg[5] = s.max if s.max > agg[5]
           agg[6] += 1 # transactions that touched this segment
+          agg[7] += s.failed
         end
       end
 
@@ -69,9 +70,11 @@ module RubyAPM
           "min" => @min.round(3), "max" => @max.round(3), "sumsq" => @sumsq.round(3), "errors" => @errors,
           "apdex" => @apdex, "hist" => sparse(@hist), "queue" => @queue_time.round(3),
           "breakdown" => @breakdown.transform_keys(&:to_s).transform_values { |v| v.round(3) },
-          "segments" => @segments.map do |seg_name, (cat, count, total, excl, min, max, txns)|
-            { "name" => seg_name, "cat" => cat.to_s, "count" => count, "total" => total.round(3),
-              "excl" => excl.round(3), "min" => min.round(3), "max" => max.round(3), "txns" => txns }
+          "segments" => @segments.map do |seg_name, (cat, count, total, excl, min, max, txns, failed)|
+            wire = { "name" => seg_name, "cat" => cat.to_s, "count" => count, "total" => total.round(3),
+                     "excl" => excl.round(3), "min" => min.round(3), "max" => max.round(3), "txns" => txns }
+            wire["failed"] = failed if cat == :external
+            wire
           end
         }
       end
