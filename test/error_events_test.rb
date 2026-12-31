@@ -2,12 +2,12 @@ require_relative "test_helper"
 
 class ErrorEventsTest < RubyAPMTest
   def test_events_are_capped_while_every_occurrence_is_still_counted
-    extra = 3
-    (RubyAPM::Aggregator::MAX_EVENTS_PER_BUCKET + extra).times { RubyAPM.capture_exception(RuntimeError.new("storm")) }
+    25.times { |i| RubyAPM.capture_exception(RuntimeError.new("order #{i} failed")) }
     bucket, = drained
 
-    assert_equal RubyAPM::Aggregator::MAX_EVENTS_PER_BUCKET, bucket.events.size
-    assert_equal RubyAPM::Aggregator::MAX_EVENTS_PER_BUCKET + extra, bucket.errors.values.sum { |e| e["count"] }
+    # Messages differing only in numbers are one group, as on the server.
+    assert_equal RubyAPM::Aggregator::MAX_EVENTS_PER_GROUP, bucket.events.size
+    assert_equal 25, bucket.errors.values.sum { |e| e["count"] }
   end
 
   def test_event_strings_are_valid_utf8_without_nul

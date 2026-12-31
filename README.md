@@ -63,6 +63,7 @@ end
 | `sql_backtrace_threshold` | 10 | ms; records the calling app frame |
 | `n_plus_one_threshold` | 10 | identical statements per request |
 | `graphql_field_trace_threshold` | 1 | ms; faster fields are counted but not kept in traces |
+| `max_error_events_per_flush` | 100 | error events shipped per flush, at most 10 per error group; all occurrences are counted |
 | `ignored_errors` | RecordNotFound, RoutingError, … | not counted as errors |
 | `ignore_paths` | `/assets`, `/up`, `/favicon` | |
 | `auto_instrument_paths` | `[]` | e.g. `%w[app/services]` |

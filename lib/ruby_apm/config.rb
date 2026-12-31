@@ -36,6 +36,10 @@ module RubyAPM
     # out, at the cost of one more event per query.
     attr_accessor :instrument_instantiation
 
+    # Most error events shipped per flush (at most 10 of them per error group).
+    # Every occurrence is counted either way.
+    attr_accessor :max_error_events_per_flush
+
     # Cardinality guards so a buggy naming scheme cannot blow up memory.
     attr_accessor :max_transaction_names, :max_sql_statements
 
@@ -108,6 +112,7 @@ module RubyAPM
       @max_slow_queries_per_flush = 50
       @graphql_field_trace_threshold = 1.0
       @instrument_instantiation = false
+      @max_error_events_per_flush = 100
       @max_transaction_names = 2_000
       @max_sql_statements = 5_000
       @ignored_errors = %w[ActiveRecord::RecordNotFound ActionController::RoutingError ActionController::UnknownFormat
