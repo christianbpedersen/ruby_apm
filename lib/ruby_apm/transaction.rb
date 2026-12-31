@@ -74,7 +74,7 @@ module RubyAPM
 
     SqlStat = Struct.new(:statement, :count, :total, :min, :max, :location, :hist, :slow)
 
-    attr_reader :type, :started_at, :segments, :sql, :breakdown, :root, :attributes, :slow_queries
+    attr_reader :type, :started_at, :segments, :sql, :breakdown, :root, :attributes, :tags, :contexts, :slow_queries
     attr_accessor :name, :status, :uri, :queue_time, :duration, :ignored
     attr_reader :gc_ms, :allocations
     attr_reader :error
@@ -132,6 +132,8 @@ module RubyAPM
       @sql = {}
       @breakdown = Hash.new(0.0)
       @attributes = {}
+      @tags = {}
+      @contexts = {}
       @slow_queries = []
       @segment_count = 0
       @max_segments = config.max_segments_per_trace

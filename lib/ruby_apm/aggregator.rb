@@ -330,11 +330,11 @@ module RubyAPM
 
     def record_error(bucket, txn, name, error, handled: false)
       write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at,
-                                                  occurred_at: txn.error_time(error), handled: handled)
+                                                  occurred_at: txn.error_time(error), handled: handled, txn: txn)
     end
 
     # Counts the occurrence in its errors row and records it as an event.
-    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:)
+    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:, txn: nil)
       name = Redact.utf8(name)
       klass = Redact.utf8(error_class(error))
       message = Redact.utf8(Redact.error_message(error, @config))
@@ -362,7 +362,7 @@ module RubyAPM
       # The id is assigned once, so a re-sent bucket carries the same events.
       bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
                          "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+                         "uri" => uri }.merge(txn ? EventData.of(txn) : {})
     end
 
     def error_backtrace(error)

@@ -1,3 +1,4 @@
+require "json"
 require "socket"
 require "set"
 require "ruby_apm/version"
@@ -5,6 +6,7 @@ require "ruby_apm/config"
 require "ruby_apm/histogram"
 require "ruby_apm/sql_obfuscator"
 require "ruby_apm/redact"
+require "ruby_apm/event_data"
 require "ruby_apm/transaction"
 require "ruby_apm/aggregator"
 require "ruby_apm/explainer"
@@ -125,6 +127,29 @@ module RubyAPM
                                          value.is_a?(Integer) || value.is_a?(Float) || value.is_a?(String)
       value = value[0, 1_000] if value.is_a?(String)
       txn.attributes[key.to_s[0, 100]] = value
+    end
+
+    # String tags on the current transaction's error events, e.g.
+    # set_tags(tenant: "acme"). Calls add up; keys are cut to 32 characters,
+    # values to 200, and at most 50 tags are kept.
+    def set_tags(tags)
+      txn = Transaction.current
+      return unless txn
+
+      EventData.add_tags(txn.tags, tags)
+    rescue StandardError => e
+      config.logger&.warn("[RubyAPM] could not set tags: #{e.class}: #{e.message}")
+    end
+
+    # Structured data on the current transaction's error events, under +name+.
+    # Setting a name again replaces it; over 8 KB of JSON it is not sent.
+    def set_context(name, value)
+      txn = Transaction.current
+      return unless txn
+
+      txn.contexts[Redact.utf8(name)[0, 100]] = EventData.context(value)
+    rescue StandardError => e
+      config.logger&.warn("[RubyAPM] could not set context: #{e.class}: #{e.message}")
     end
 
     def notice_error(error)

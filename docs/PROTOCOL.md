@@ -90,6 +90,12 @@ Agents up to 0.2.3 send no `events`.
 | `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
 | `handled` | bool | true if the app caught it and the transaction did not fail with it |
 | `uri` | string? | redacted request path; null outside web requests |
+| `tags` | map? | string to string; keys ≤ 32 characters, values ≤ 200, at most 50 |
+| `contexts` | map? | name to any JSON value; one over 8 KB of JSON is `{"truncated": true}` |
+| `extra` | map? | the transaction's attributes; for jobs includes `queue`, `jid` (Sidekiq), `adapter` |
+
+`tags`, `contexts` and `extra` are omitted when empty, and by agents that
+predate them.
 
 An agent sends at most `max_error_events_per_flush` (default 100) events per
 document, and at most 10 per error group (class, message with numbers replaced,

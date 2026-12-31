@@ -26,7 +26,9 @@ The wire format between agent and server is documented in
 ```ruby
 RubyAPM.trace("Custom/Checkout/fraud check") { ... }   # time a block
 RubyAPM.set_transaction_name("Webhooks/stripe")        # rename the current transaction
-RubyAPM.add_attribute(:tenant, tenant.id)               # shown on traces
+RubyAPM.add_attribute(:tenant, tenant.id)               # shown on traces and error events
+RubyAPM.set_tags(tenant: tenant.slug, plan: "pro")     # string tags on error events
+RubyAPM.set_context("order", { id: order.id })         # structured data on error events
 RubyAPM.notice_error(e)                                 # record a handled exception
 RubyAPM.ignore_transaction!                             # drop this one (health checks…)
 RubyAPM.in_transaction("Rake/import") { ... }           # instrument work outside requests/jobs
@@ -107,3 +109,10 @@ becomes a *handled* error group: listed with its backtrace, but the request or
 job is not counted as failed. Reports outside any request or job are grouped
 under `Background/unattributed`. Each exception object is recorded once, however
 many times it is reported.
+
+Each error event carries the tags and contexts set in its transaction, and the
+transaction's attributes as `extra` (`add_attribute` values; queue, jid and
+adapter for jobs). They apply to that transaction only. Tag keys are cut to 32
+characters, values to 200, with at most 50 tags; a context over 8 KB of JSON is
+sent as `{"truncated": true}`. These values are sent as given, so leave out
+secrets and personal data you do not want stored.
