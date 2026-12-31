@@ -137,22 +137,16 @@ module RubyAPM
 
       minute = (txn.started_at / 60).floor * 60
       trace = trace_candidate(txn)
+      name = @mutex.synchronize { admit_name(txn, minute) }
+      # Built outside the lock: before_send is the app's code, which may be
+      # slow or report an error of its own.
+      errors = transaction_errors(txn, name)
 
       @mutex.synchronize do
         bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}, []))
         # While the server is unreachable nothing drains; keep memory bounded.
         @buckets.delete(@buckets.keys.min) while @buckets.size > MAX_BUCKETS
-        age_out_names!
-        name = txn.name.to_s[0, MAX_NAME_LENGTH]
         key = [txn.type, name]
-        unless bucket.transactions.key?(key) || @names.include?(key)
-          if @names.size >= @config.max_transaction_names
-            name = OVERFLOW_NAME
-            key = [txn.type, name]
-          else
-            @names << key
-          end
-        end
         (bucket.transactions[key] ||= TxStat.new).add(txn, @config.apdex_t)
 
         txn.sql.each_value do |stat|
@@ -165,8 +159,7 @@ module RubyAPM
           agg.add(stat)
         end
 
-        record_error(bucket, txn, name, txn.error) if txn.error
-        txn.handled_errors.each { |e| record_error(bucket, txn, name, e, handled: true) unless e.equal?(txn.error) }
+        errors.each { |error| write_error(bucket, **error) }
 
         add_trace(trace) if trace
         txn.slow_queries.each { |q| add_slow_query(q.merge(tx_type: txn.type.to_s, tx: name, uri: txn.uri)) }
@@ -239,6 +232,18 @@ module RubyAPM
 
     private
 
+    # The name the transaction is filed under, subject to the cardinality cap.
+    def admit_name(txn, minute)
+      age_out_names!
+      name = txn.name.to_s[0, MAX_NAME_LENGTH]
+      key = [txn.type, name]
+      return name if @buckets[minute]&.transactions&.key?(key) || @names.include?(key)
+      return OVERFLOW_NAME if @names.size >= @config.max_transaction_names
+
+      @names << key
+      name
+    end
+
     def trace_candidate(txn)
       return nil if txn.duration < @config.trace_threshold && !txn.error
       {
@@ -279,41 +284,50 @@ module RubyAPM
     def record_unattributed_error(error)
       at = Time.now.to_f
       minute = (at / 60).floor * 60
+      prepared = prepare_error(:job, UNATTRIBUTED, error, uri: nil, at: at, occurred_at: at, handled: true)
       @mutex.synchronize do
         bucket = (@buckets[minute] ||= Bucket.new({}, {}, {}, []))
-        write_error(bucket, :job, UNATTRIBUTED, error, uri: nil, at: at, occurred_at: at, handled: true)
+        write_error(bucket, **prepared)
       end
     end
     public :record_unattributed_error
 
-    def record_error(bucket, txn, name, error, handled: false)
-      write_error(bucket, txn.type, name, error, uri: txn.uri, at: txn.started_at,
-                                                  occurred_at: txn.error_time(error), handled: handled)
+    def transaction_errors(txn, name)
+      errors = txn.error ? [[txn.error, false]] : []
+      txn.handled_errors.each { |e| errors << [e, true] unless e.equal?(txn.error) }
+      errors.map do |error, handled|
+        prepare_error(txn.type, name, error, uri: txn.uri, at: txn.started_at,
+                                             occurred_at: txn.error_time(error), handled: handled)
+      end
     end
 
-    # Counts the occurrence in its errors row and records it as an event.
-    def write_error(bucket, type, name, error, uri:, at:, occurred_at:, handled:)
-      name = Redact.utf8(name)
-      klass = Redact.utf8(error_class(error))
-      message = Redact.utf8(Redact.error_message(error, @config))
-      key = [type, name, klass, message]
+    # Builds the occurrence's event and passes it through before_send. This
+    # runs for every occurrence, including those past MAX_EVENTS_PER_BUCKET,
+    # because the errors row must not carry what the hook removes.
+    def prepare_error(type, name, error, uri:, at:, occurred_at:, handled:)
+      # The id is assigned once, so a re-sent bucket carries the same events.
+      original = { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s,
+                   "tx" => Redact.utf8(name), "class" => Redact.utf8(error_class(error)),
+                   "message" => Redact.utf8(Redact.error_message(error, @config)),
+                   "backtrace" => error_backtrace(error), "handled" => handled, "uri" => uri && Redact.utf8(uri) }
+      # A stand-in such as "HTTP 500" is not an exception the app raised.
+      event = BeforeSend.call(@config, original, (error if error.is_a?(Exception)))
+      # A dropped event is still counted, so its row needs the original fields.
+      { row: event || original, event: event, at: at, handled: handled }
+    end
+
+    # Counts the occurrence in its errors row and records its event, if any.
+    def write_error(bucket, row:, event:, at:, handled:)
+      key = row.values_at("tx_type", "tx", "class", "message")
       entry = bucket.errors[key]
       return if !entry && bucket.errors.size >= MAX_ERROR_GROUPS
 
-      keep_event = bucket.events.size < MAX_EVENTS_PER_BUCKET
-      backtrace = error_backtrace(error) if keep_event || !entry
-      uri = uri && Redact.utf8(uri)
-      entry ||= bucket.errors[key] = { "tx_type" => type.to_s, "tx" => name, "class" => klass, "message" => message,
-                                       "backtrace" => backtrace, "count" => 0, "uri" => uri, "handled" => true }
+      entry ||= bucket.errors[key] = row.slice("tx_type", "tx", "class", "message", "backtrace", "uri")
+                                        .merge("count" => 0, "handled" => true)
       entry["count"] += 1
       entry["handled"] &&= handled # unhandled if any occurrence failed its transaction
       entry["last_at"] = at.round(3)
-      return unless keep_event
-
-      # The id is assigned once, so a re-sent bucket carries the same events.
-      bucket.events << { "id" => SecureRandom.hex(16), "ts" => occurred_at.round(3), "tx_type" => type.to_s, "tx" => name,
-                         "class" => klass, "message" => message, "backtrace" => backtrace, "handled" => handled,
-                         "uri" => uri }
+      bucket.events << event if event && bucket.events.size < MAX_EVENTS_PER_BUCKET
     end
 
     def error_backtrace(error)

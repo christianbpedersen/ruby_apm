@@ -70,6 +70,11 @@ module RubyAPM
     # shipped; return the redacted message.
     attr_accessor :error_message_filter
 
+    # Called with (event, exception) for every error event before it is sent.
+    # +event+ is a Hash with the wire format's string keys; return the Hash to
+    # send, or nil to send no event (the occurrence is still counted).
+    attr_accessor :before_send
+
     # Record every exception the app sends to Sentry (sentry-ruby), with
     # Sentry's own exclusions applied (default true).
     attr_accessor :capture_sentry_exceptions

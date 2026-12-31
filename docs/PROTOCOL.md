@@ -94,6 +94,12 @@ Agents up to 0.2.3 send no `events`.
 An agent sends at most 500 events per bucket. Occurrences past that are still
 counted in `errors`.
 
+The app's `before_send` hook may change an event, adding or removing fields, or
+drop it. A changed event's Error row takes its `tx_type`, `tx`, `class`,
+`message`, `backtrace` and `uri` from the changed event. A dropped event is
+not sent, but its occurrence is still counted in an Error row with the
+original fields.
+
 The server stores each event whole, once per app and `id`, under the
 fingerprint of the Error row with the same `tx_type`, `tx`, `class` and
 `message` in its bucket.

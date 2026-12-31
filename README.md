@@ -69,6 +69,7 @@ end
 | `instrument_instantiation` | false | split model instantiation out of ActiveRecord time |
 | `capture_sentry_exceptions` | `true` | record every exception the app reports to Sentry |
 | `error_message_filter` | `nil` | `->(message, error) { … }` to redact exception messages before they ship |
+| `before_send` | `nil` | `->(event, exception) { … }` to change or drop error events, see below |
 | `revision` | `RUBY_APM_REVISION`, `REVISION` file or `git rev-parse` | deploy markers |
 
 Every `RUBY_APM_*` variable also accepts its pre-rename `NEW_FENIC_*` name, and
@@ -91,6 +92,27 @@ Run the tests with `bundle exec rake test` and the overhead benchmark with
 - Request paths and outbound HTTP paths have token-like segments replaced by
   `:redacted`; query strings, headers, bodies, GraphQL variables and job
   arguments are never captured.
+
+## Changing or dropping events
+
+```ruby
+config.before_send = lambda do |event, exception|
+  next nil if exception.is_a?(Timeout::Error) # send no event
+  event["message"] = event["message"].gsub(/sk_\w+/, "[key]")
+  event
+end
+```
+
+`event` is a Hash with the [protocol's](docs/PROTOCOL.md) string keys, and what
+you return is what ships. It runs once for each error occurrence, on the thread
+that records it, so keep it fast. `exception` is nil for a 5xx response that no
+exception explains. If the hook raises, the event ships unchanged and a warning
+is logged; returning anything but a Hash or nil drops the event, with a warning.
+
+A dropped event is still counted in its error group, which means the group's
+class, message, backtrace and request path are still sent. To remove sensitive
+text, change it and return the event, or use `error_message_filter`, which
+covers dropped events too. Traces and slow queries do not pass through the hook.
 
 ## Errors and Sentry
 
