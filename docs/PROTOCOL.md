@@ -14,7 +14,8 @@ key, `413` body over 20 MB, `422` malformed document. Agents retry on network
 errors, 5xx and 429, and drop the payload on other 4xx.
 
 The server only adds: sending the same minute twice (from several processes,
-or a retry after a timeout) sums into the same rows.
+or a retry after a timeout) sums into the same rows. Events are the exception:
+each is stored once, by its `id`.
 
 ## Document
 
@@ -42,7 +43,7 @@ Durations are milliseconds (floats). Histograms are sparse maps
 
 ```
 { "ts": <minute, epoch seconds, divisible by 60>,
-  "transactions": [Transaction], "sql": [Sql], "errors": [Error] }
+  "transactions": [Transaction], "sql": [Sql], "errors": [Error], "events": [Event] }
 ```
 
 **Transaction** — one per (type, name) in the minute:
@@ -65,7 +66,32 @@ transaction; N+1 signal), `location` (app frame), `hist`, `slow` (executions
 over the slow-query threshold).
 
 **Error** — per (transaction, class, message): `tx_type`, `tx`, `class`,
-`message`, `backtrace` (≤ 30 lines), `count`, `uri`, `last_at`.
+`message`, `backtrace` (≤ 30 lines), `count`, `uri`, `last_at`, `handled`
+(true when every occurrence was caught by the app).
+
+### Event
+
+One per error occurrence, in the same bucket as the Error row that counts it.
+Agents up to 0.2.3 send no `events`.
+
+| Field | Type | |
+|---|---|---|
+| `id` | string | 32 hex chars, random; unchanged when the bucket is re-sent |
+| `ts` | float | epoch seconds the error was seen |
+| `tx_type` | string | "web" or "job" |
+| `tx` | string | transaction name; "Background/unattributed" outside any request or job |
+| `class` | string | exception class |
+| `message` | string | redacted, ≤ 500 characters |
+| `backtrace` | array of strings | this occurrence's frames, ≤ 30 lines |
+| `handled` | bool | true if the app caught it and the transaction did not fail with it |
+| `uri` | string? | redacted request path; null outside web requests |
+
+An agent sends at most 500 events per bucket. Occurrences past that are still
+counted in `errors`.
+
+The server stores each event whole, once per app and `id`, under the
+fingerprint of the Error row with the same `tx_type`, `tx`, `class` and
+`message` in its bucket.
 
 ### Trace
 

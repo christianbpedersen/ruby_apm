@@ -29,6 +29,18 @@ module RubyAPM
       value.to_s[0, MAX_PATH].split("/", -1).map { |seg| seg.match?(TOKEN_SEGMENT) ? ":redacted" : seg }.join("/")
     end
 
+    # Valid UTF-8 without NUL bytes, which is all the server can store. Request
+    # paths and some exception messages arrive as binary.
+    def utf8(value)
+      s = value.to_s
+      s = if s.encoding == Encoding::UTF_8 || s.encoding == Encoding::BINARY
+            s.dup.force_encoding(Encoding::UTF_8).scrub
+          else
+            s.encode(Encoding::UTF_8, invalid: :replace, undef: :replace)
+          end
+      s.delete("\0")
+    end
+
     # Database errors embed the failing SQL, often with literal values, and
     # PostgreSQL adds DETAIL lines such as "Key (email)=(alice@...)". Those
     # are scrubbed like SQL; config.error_message_filter can redact more.
